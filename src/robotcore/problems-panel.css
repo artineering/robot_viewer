@@ -1,0 +1,38 @@
+#floating-problems-panel {
+    top: 440px;
+    left: calc(100vw - 420px - 20px);
+    width: 420px;
+    height: 320px;
+}
+#floating-problems-panel .floating-panel-header { gap: 8px; }
+#floating-problems-panel .rc-counts { flex: 1; font-size: 11px; opacity: 0.7; text-align: right; }
+#floating-problems-panel .rc-close {
+    background: none; border: none; color: inherit; cursor: pointer; font-size: 14px; opacity: 0.7;
+}
+#floating-problems-panel .rc-toolbar {
+    display: flex; gap: 8px; align-items: center; padding: 8px 16px; font-size: 12px;
+    border-bottom: 0.5px solid var(--glass-border);
+}
+#floating-problems-panel .rc-toolbar label { flex: 1; display: flex; gap: 4px; align-items: center; }
+#floating-problems-panel .rc-toolbar select,
+#floating-problems-panel .rc-toolbar button {
+    font-size: 12px; background: transparent; color: inherit;
+    border: 0.5px solid var(--glass-border); border-radius: 6px; padding: 2px 8px; cursor: pointer;
+}
+#floating-problems-panel .rc-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
+#floating-problems-panel .rc-row {
+    display: grid; grid-template-columns: 18px 1fr; column-gap: 6px; padding: 6px 16px; font-size: 12px; line-height: 1.35;
+}
+#floating-problems-panel .rc-row.rc-clickable { cursor: pointer; }
+#floating-problems-panel .rc-row.rc-clickable:hover { background: rgba(127, 127, 127, 0.12); }
+#floating-problems-panel .rc-meta { grid-column: 2; font-size: 11px; opacity: 0.6; }
+#floating-problems-panel .rc-error .rc-icon { color: #ff3b30; }
+#floating-problems-panel .rc-warning .rc-icon { color: #ffb020; }
+#floating-problems-panel .rc-info .rc-icon { color: #4aa3ff; font-style: italic; font-weight: 600; }
+#floating-problems-panel .rc-ok .rc-icon { color: #34c759; }
+#toggle-problems-panel .rc-badge {
+    margin-left: 6px; min-width: 16px; padding: 0 5px; border-radius: 8px; font-size: 10px; line-height: 16px;
+    background: #ffb020; color: #000; display: inline-block; text-align: center;
+}
+#toggle-problems-panel .rc-badge.rc-badge-error { background: #ff3b30; color: #fff; }
+#toggle-problems-panel .rc-badge[hidden] { display: none; }

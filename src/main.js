@@ -20,6 +20,7 @@ import { PoseController } from './animation/runtime/PoseController.js';
 import { AnimationWorkspace } from './animation/ui/AnimationWorkspace.js';
 import { MobileLayout } from './ui/MobileLayout.js';
 import { ViewGizmo } from './ui/ViewGizmo.js';
+import { ProblemsPanel } from './robotcore/ProblemsPanel.js';
 import './ui/mobile-layout.css';
 import './ui/view-gizmo.css';
 
@@ -179,6 +180,10 @@ class App {
                 this.panelManager.setModelGraphView(this.modelGraphView);
             }
 
+            // robot.core: check URDF designs and show problems on the robot
+            this.problemsPanel = new ProblemsPanel({ sceneManager: this.sceneManager, panelManager: this.panelManager });
+            this.sceneManager.on('modelReady', (model) => this.checkModelProblems(model));
+
             // Initialize UI controller
             this.uiController = new UIController(this.sceneManager);
             this.uiController.setupAll({
@@ -306,7 +311,25 @@ class App {
     /**
      * Handle model loaded
      */
+    /** robot.core: run the URDF checks once a robot's meshes have loaded. */
+    checkModelProblems(model) {
+        if (!this.problemsPanel) return;
+        if (model !== this.currentModel || model?.threeObject?.userData?.type !== 'urdf' || !model.sourceXML) {
+            this.problemsPanel.clear();
+            return;
+        }
+        const fileMap = this.fileHandler?.fileMap;
+        const file = this.fileHandler?.currentModelFile;
+        let urdfPath = file?.name || '';
+        for (const [path, f] of fileMap || []) {
+            if (f === file) { urdfPath = path; break; }
+        }
+        this.problemsPanel.update({ model, urdfText: model.sourceXML, fileMap, urdfPath })
+            .catch(err => console.error('URDF problem check failed:', err));
+    }
+
     async handleModelLoaded(model, file, isMesh = false, snapshot = null) {
+        this.problemsPanel?.clear();
         // Check if MJCF file (show simulation controls, don't auto-start simulation)
         const fileExt = file.name.split('.').pop().toLowerCase();
         const isMJCF = fileExt === 'xml' && model?.userData?.type === 'mjcf';
