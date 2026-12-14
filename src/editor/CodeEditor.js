@@ -4,9 +4,7 @@
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { xml } from '@codemirror/lang-xml';
-import { vscodeDark } from '@uiw/codemirror-theme-vscode';
-import { githubLight, githubDark } from '@uiw/codemirror-theme-github';
-import { dracula } from '@uiw/codemirror-theme-dracula';
+import { vscodeDark, githubLight } from './editorThemes.js';
 
 export class CodeEditor {
     constructor(parentElement, theme = 'vscode-dark') {
