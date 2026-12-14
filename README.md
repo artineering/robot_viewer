@@ -37,29 +37,41 @@
 
 ## Getting Started
 
-This project uses **pnpm**, but you can also use **npm** or **yarn**.
+You need [Node.js](https://nodejs.org/) 18 or newer. Plain **npm** is enough; pnpm is not needed.
 
 Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/fan-ziqi/robot_viewer.git
+git clone https://github.com/artineering/robot_viewer.git
 cd robot_viewer
-pnpm install
+npm install
 ```
 
-Start the development server:
+Start the development server (it opens http://localhost:3000):
 
 ```bash
-pnpm run dev
+npm run dev
 ```
 
 Build for production:
 
 ```bash
-pnpm run build
+npm run build
 ```
 
 Output will be in the `dist/` directory.
+
+Run all the tests (animation, MJCF and the robot.core URDF checks):
+
+```bash
+npm test
+```
+
+## URDF Problems View (robot.core)
+
+When a URDF or xacro file finishes loading, the viewer checks the design and lists what it finds in the **Problems** panel (toolbar button with a count). On the robot, parts with problems glow by severity, each gets a label, and hovering a part, joint ring, centre-of-mass dot or overlap box shows a tooltip with a one-line fix. The checks mirror robotBuilder's `urdf.util.validateRobot` and add 3D checks such as a centre of mass outside its link, inertia that does not fit the link's size, millimetre meshes and colliding parts.
+
+To try it, drag the `tests/fixtures/robotcore/rover/` folder into the viewer (it holds the meshes too) and open `werobot_bad_arm.urdf`, which has nine deliberate mistakes. See [docs/robotcore-problems.md](docs/robotcore-problems.md) for the full list of checks and the issue format.
 
 ## MJCF Parallel Mechanisms
 
@@ -80,7 +92,7 @@ On import, joints outside their limits are clamped to the nearest limit. Closed 
 Run the regression suite with:
 
 ```bash
-pnpm test
+npm test
 ```
 
 Tests cover all six parallel models, forward/reverse motion and reset, complete equality import, actuator preservation, passive ball joints and rejection of unreachable poses. Serial regressions compare every body of Panda, UR5e and Lite6 against MuJoCo `mj_forward` in five poses each. Original XML, licenses, source revisions and references are in `tests/fixtures/mjcf/`. Mesh rendering and physics compilation require the full downloaded examples.
