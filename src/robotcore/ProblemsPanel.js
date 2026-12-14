@@ -1,20 +1,20 @@
 /**
- * ProblemsPanel - lists URDF design problems and marks them on the robot.
- *
- * Errors tint their links red and warnings amber, a misplaced centre of mass
- * gets a magenta dot, and overlapping collision shapes get a box. Clicking a
- * row highlights the link (or the joint's child link) and frames it.
+ * ProblemsPanel - lists URDF design problems, with a fix for each, and has
+ * ProblemOverlay mark them on the robot (glowing parts, labels, rings and
+ * hover tooltips). Clicking a row or a label highlights the link (or the
+ * joint's child link) and frames it.
  *
  * Everything lives under src/robotcore so upstream merges stay simple; main.js
  * only creates the panel and calls update() when a URDF finishes loading.
  */
 import * as THREE from 'three';
 import { buildReport } from './ProblemReport.js';
+import { ProblemOverlay, ownWorldBox } from './ProblemOverlay.js';
+import { fixHint, SEVERITY_ICONS } from './ProblemHints.js';
 import './problems-panel.css';
 
 const PANEL_ID = 'floating-problems-panel';
 const BUTTON_ID = 'toggle-problems-panel';
-const COLORS = { error: 0xff3b30, warning: 0xffb020, info: 0x4aa3ff, com: 0xff2fd0 };
 
 export class ProblemsPanel {
     constructor({ sceneManager, panelManager }) {
@@ -23,8 +23,9 @@ export class ProblemsPanel {
         this.model = null;
         this.report = null;
         this.context = null;
-        this.markers = [];
         this.showMarkers = true;
+        this.overlayOptions = { dim: true, labels: true };
+        this.overlay = new ProblemOverlay({ sceneManager, onFocus: name => this.focusLink(name) });
         this.buildDom();
     }
 
@@ -43,6 +44,8 @@ export class ProblemsPanel {
             </div>
             <div class="rc-toolbar">
                 <label><input type="checkbox" class="rc-show" checked> Show on robot</label>
+                <label><input type="checkbox" class="rc-dim" checked> Fade the rest</label>
+                <label><input type="checkbox" class="rc-labels" checked> Labels</label>
                 <select class="rc-filter">
                     <option value="all">All</option>
                     <option value="error">Errors</option>
@@ -60,6 +63,14 @@ export class ProblemsPanel {
         panel.querySelector('.rc-close').addEventListener('click', () => this.setVisible(false));
         panel.querySelector('.rc-show').addEventListener('change', e => {
             this.showMarkers = e.target.checked;
+            this.drawMarkers();
+        });
+        panel.querySelector('.rc-dim').addEventListener('change', e => {
+            this.overlayOptions.dim = e.target.checked;
+            this.drawMarkers();
+        });
+        panel.querySelector('.rc-labels').addEventListener('change', e => {
+            this.overlayOptions.labels = e.target.checked;
             this.drawMarkers();
         });
         panel.querySelector('.rc-filter').addEventListener('change', () => this.renderList());
@@ -149,6 +160,13 @@ export class ProblemsPanel {
                     .filter(Boolean).join(' · ');
                 li.appendChild(meta);
             }
+            const hint = fixHint(issue);
+            if (hint) {
+                const fix = document.createElement('div');
+                fix.className = 'rc-fix';
+                fix.textContent = `Fix: ${hint}`;
+                li.appendChild(fix);
+            }
             if (this.targetLinks(issue).length) {
                 li.classList.add('rc-clickable');
                 li.addEventListener('click', () => this.focus(issue));
@@ -170,7 +188,14 @@ export class ProblemsPanel {
     }
 
     focus(issue) {
-        const names = this.targetLinks(issue);
+        this.focusLinks(this.targetLinks(issue));
+    }
+
+    focusLink(name) {
+        this.focusLinks([name].filter(n => this.model?.links?.has(n)));
+    }
+
+    focusLinks(names) {
         if (!names.length) return;
         const link = this.model.links.get(names[0]);
         this.sceneManager.highlightManager?.highlightLink(link, this.model);
@@ -178,7 +203,10 @@ export class ProblemsPanel {
         const box = new THREE.Box3();
         for (const n of names) {
             const obj = this.model.links.get(n)?.threeObject;
-            if (obj) box.union(ownWorldBox(obj));
+            if (!obj) continue;
+            // Collision shapes give the real size even when a mesh is scaled wrong.
+            const own = ownWorldBox(obj, true);
+            box.union(own.isEmpty() ? ownWorldBox(obj) : own);
         }
         if (box.isEmpty()) {
             const p = link.threeObject?.getWorldPosition(new THREE.Vector3());
@@ -195,70 +223,13 @@ export class ProblemsPanel {
     // ------------------------------------------------------------- markers
 
     clearMarkers() {
-        for (const m of this.markers) {
-            m.removeFromParent();
-            m.traverse(o => {
-                o.geometry?.dispose();
-                o.material?.dispose?.();
-            });
-        }
-        this.markers = [];
-        this.sceneManager.redraw?.();
+        this.overlay.clear();
     }
 
     drawMarkers() {
-        this.clearMarkers();
+        this.overlay.clear();
         if (!this.showMarkers || !this.report || !this.model?.threeObject) return;
-        const worst = new Map();
-        for (const issue of this.report.issues) {
-            if (issue.severity === 'info') continue;
-            for (const name of this.targetLinks(issue)) {
-                if (!worst.has(name) || issue.severity === 'error') worst.set(name, issue.severity);
-            }
-        }
-        // Outline each problem link's own shapes, in its own frame so the
-        // outline follows the link when joints move.
-        for (const [name, severity] of worst) {
-            const obj = this.model.links.get(name)?.threeObject;
-            if (!obj) continue;
-            const local = ownLocalBox(obj);
-            if (local.isEmpty()) {
-                this.addMarker(obj, dot(COLORS[severity], 0.02));
-                continue;
-            }
-            this.addMarker(obj, new THREE.Box3Helper(local.expandByScalar(0.005), COLORS[severity]));
-        }
-        for (const issue of this.report.issues) {
-            if (issue.code === 'com-outside-geometry' && issue.point) {
-                const obj = this.model.links.get(issue.link)?.threeObject;
-                if (obj) {
-                    const m = dot(COLORS.com, 0.015);
-                    m.position.fromArray(issue.point);
-                    this.addMarker(obj, m);
-                }
-            }
-            if (issue.code === 'collision-overlap' && issue.links?.length === 2) {
-                const [a, b] = issue.links.map(n => this.model.links.get(n)?.threeObject);
-                if (a && b) {
-                    const overlap = ownWorldBox(a, true).intersect(ownWorldBox(b, true));
-                    if (!overlap.isEmpty()) this.addMarker(this.sceneManager.scene, new THREE.Box3Helper(overlap, COLORS.info));
-                }
-            }
-        }
-        this.sceneManager.redraw?.();
-    }
-
-    addMarker(parent, marker) {
-        marker.userData.isVisualization = true;   // keep it out of the robot's own meshes
-        marker.userData.isRobotcoreMarker = true;
-        marker.raycast = () => {};                // and out of hover/drag picking
-        marker.renderOrder = 999;
-        if (marker.material) {
-            marker.material.depthTest = false;
-            marker.material.transparent = true;
-        }
-        parent.add(marker);
-        this.markers.push(marker);
+        this.overlay.show(this.model, this.report, this.overlayOptions);
     }
 }
 
@@ -269,46 +240,10 @@ function row(severity, text) {
     li.className = `rc-row rc-${severity}`;
     const icon = document.createElement('span');
     icon.className = 'rc-icon';
-    icon.textContent = { error: '●', warning: '▲', info: 'i', ok: '✓' }[severity] || '';
+    icon.textContent = SEVERITY_ICONS[severity] || '';
     const msg = document.createElement('span');
     msg.className = 'rc-msg';
     msg.textContent = text;
     li.append(icon, msg);
     return li;
-}
-
-function dot(color, radius) {
-    return new THREE.Mesh(
-        new THREE.SphereGeometry(radius, 16, 12),
-        new THREE.MeshBasicMaterial({ color, opacity: 0.9 })
-    );
-}
-
-function ownShapes(linkObj, collidersOnly = false) {
-    return linkObj.children.filter(c => c.isURDFCollider || (!collidersOnly && c.isURDFVisual));
-}
-
-function eachMesh(roots, fn) {
-    for (const r of roots) r.traverse(o => { if (o.isMesh && o.geometry && !o.userData.isRobotcoreMarker) fn(o); });
-}
-
-function ownLocalBox(linkObj) {
-    linkObj.updateMatrixWorld(true);
-    const inv = linkObj.matrixWorld.clone().invert();
-    const box = new THREE.Box3();
-    eachMesh(ownShapes(linkObj), mesh => {
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        box.union(mesh.geometry.boundingBox.clone().applyMatrix4(inv.clone().multiply(mesh.matrixWorld)));
-    });
-    return box;
-}
-
-function ownWorldBox(linkObj, collidersOnly = false) {
-    linkObj.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    eachMesh(ownShapes(linkObj, collidersOnly), mesh => {
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
-    });
-    return box;
 }

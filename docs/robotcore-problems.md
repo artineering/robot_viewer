@@ -2,10 +2,25 @@
 
 When a URDF or xacro file finishes loading, the viewer checks the design and
 lists what it finds in the **Problems** panel (toolbar button with a count).
-Errors outline their links in red and warnings in amber; a centre of mass that
-sits outside its link gets a magenta dot, and overlapping collision shapes get
-a blue box. Click a row to highlight the link (a joint row highlights its child
-link) and frame it. **Check again** reruns the checks at the current joint pose.
+On the robot itself (`ProblemOverlay.js`):
+
+- Parts with problems glow red (error), amber (warning) or blue (note); errors
+  and warnings pulse. Everything else fades out (**Fade the rest**). A mesh
+  that is far too large (a millimetre mesh with scale 1) is drawn see-through
+  so it does not hide the robot.
+- A label floats over each problem part and each joint with problems
+  (**Labels**). Click a label to frame that part.
+- A joint with problems gets a ring around its axis, a centre of mass outside
+  its link gets a magenta dot and a line from the link, and overlapping
+  collision shapes get a filled box.
+- Hovering a part, a ring, a dot, an overlap box or a label shows a tooltip
+  with each problem, its severity and a one-line fix (`ProblemHints.js`).
+  Hovering looks through faded parts and see-through meshes.
+- A banner over the view gives the counts and says how many problems are not
+  tied to a part (such as a transmission naming a missing joint).
+
+Click a row to highlight the link (a joint row highlights its child link) and
+frame it. **Check again** reruns the checks at the current joint pose.
 
 All of this lives in `src/robotcore/`, so merging upstream robot_viewer stays
 simple. `main.js` only creates the panel and calls it on `modelReady`, and
@@ -52,4 +67,8 @@ together with it.
 `tests/robotcore/urdf-problems.test.js` (run with `pnpm test`) loads
 robotBuilder's example rover (no problems expected), a broken arm with known
 mistakes, and a version with a valid tree for the geometry checks, and checks
-the sidecar merge.
+the sidecar merge. `tests/robotcore/problem-overlay.test.js` loads
+robotBuilder's bad arm example (`buildBadArmRobot`) and checks that each
+problem lands on the right part, every check has a fix hint, the colours,
+fading, labels and markers, the hover tooltip (including through the
+see-through camera mesh) and that clearing restores every material.
