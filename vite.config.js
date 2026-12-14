@@ -78,13 +78,9 @@ export default defineConfig({
             '@codemirror/lang-xml',
             '@codemirror/search',
             '@codemirror/state',
-            '@codemirror/view'
-          ],
-          // Bundle CodeMirror themes
-          'codemirror-themes': [
-            '@uiw/codemirror-theme-dracula',
-            '@uiw/codemirror-theme-github',
-            '@uiw/codemirror-theme-vscode'
+            '@codemirror/view',
+            '@codemirror/language',
+            '@lezer/highlight'
           ],
           // Bundle d3 separately
           'd3': ['d3']

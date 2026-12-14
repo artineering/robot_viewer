@@ -16,6 +16,7 @@ export class URDFAdapter {
         const model = new UnifiedRobotModel();
         model.name = robot.name || 'robot';
         model.threeObject = robot;
+        model.sourceXML = urdfXML; // robot.core: the problems check reads the expanded URDF
 
         // Mark model type as URDF
         if (!robot.userData) robot.userData = {};
