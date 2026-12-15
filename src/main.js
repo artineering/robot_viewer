@@ -49,6 +49,8 @@ class App {
         this.currentModel = null;
         this.currentMJCFFile = null;
         this.currentMJCFModel = null;
+        this.currentURDFFile = null;  // URDF robot that can run under MuJoCo physics
+        this.currentURDFModel = null;
         this.angleUnit = 'rad';
         this.vscodeFileMap = new Map(); // Store VSCode files
     }
@@ -132,6 +134,12 @@ class App {
 
             this.poseController = new PoseController(this.sceneManager);
             this.sceneManager.setPoseController(this.poseController);
+            // Under URDF physics a joint slider sets that joint's motor target.
+            this.poseController.subscribe((event) => {
+                if (event.type === 'jointChanged' && event.source === 'user') {
+                    this.mujocoSimulationManager?.setJointTarget(event.jointName, event.value);
+                }
+            });
 
             // Create USD viewer container (container only, WASM initialized on demand)
             this.createUSDViewerContainer();
@@ -333,6 +341,8 @@ class App {
         // Check if MJCF file (show simulation controls, don't auto-start simulation)
         const fileExt = file.name.split('.').pop().toLowerCase();
         const isMJCF = fileExt === 'xml' && model?.userData?.type === 'mjcf';
+        // URDF (and expanded xacro) robots run under MuJoCo too
+        const isURDF = !isMJCF && !isMesh && model?.threeObject?.userData?.type === 'urdf' && !!model.sourceXML;
 
         // Clear MuJoCo simulation state when switching files
         if (this.mujocoSimulationManager && this.mujocoSimulationManager.hasScene()) {
@@ -340,10 +350,12 @@ class App {
             this.mujocoSimulationManager.clearScene();
         }
 
-        if (isMJCF && model.joints && model.joints.size > 0) {
+        if ((isMJCF || isURDF) && model.joints && model.joints.size > 0) {
             // Save model info for simulation
-            this.currentMJCFFile = file;
-            this.currentMJCFModel = model;
+            this.currentMJCFFile = isMJCF ? file : null;
+            this.currentMJCFModel = isMJCF ? model : null;
+            this.currentURDFFile = isURDF ? file : null;
+            this.currentURDFModel = isURDF ? model : null;
 
             // Show simulation control bar
             const simulationBar = document.getElementById('mujoco-simulation-bar');
@@ -385,6 +397,8 @@ class App {
 
             this.currentMJCFFile = null;
             this.currentMJCFModel = null;
+            this.currentURDFFile = null;
+            this.currentURDFModel = null;
         }
 
         // Check if USD WASM model
@@ -1008,7 +1022,17 @@ class App {
     handleMujocoReset() {
         if (this.mujocoSimulationManager) {
             // Only reset simulation state, don't change run/pause state
-            this.mujocoSimulationManager.reset();
+            const start = this.mujocoSimulationManager.reset();
+            // URDF physics: put the joint sliders back on the start pose too
+            if (start instanceof Map && this.poseController) {
+                start.forEach((value, jointName) => {
+                    this.poseController.setJointValue(jointName, value, {
+                        source: 'reset', commit: false, applyConstraints: false, measure: false
+                    });
+                });
+                this.mujocoSimulationManager.urdfSession?.applyPose();
+                this.sceneManager.redraw();
+            }
         }
     }
 
@@ -1016,6 +1040,24 @@ class App {
      * Handle MuJoCo simulation toggle
      */
     async handleMujocoToggleSimulate() {
+        // URDF robot: build its MuJoCo scene on first press
+        if (!this.mujocoSimulationManager.hasScene() && this.currentURDFModel) {
+            try {
+                const fileMap = this.fileHandler.getFileMap();
+                let urdfPath = this.currentURDFFile?.name || '';
+                for (const [path, f] of fileMap || []) {
+                    if (f === this.currentURDFFile) { urdfPath = path; break; }
+                }
+                await this.mujocoSimulationManager.loadURDFScene(this.currentURDFModel, fileMap, urdfPath);
+                this.mujocoSimulationManager.startSimulation();
+                return true;
+            } catch (error) {
+                console.error('MuJoCo URDF physics failed:', error);
+                window.alert(`Physics could not start for this robot.\n\n${error.message}`);
+                return false;
+            }
+        }
+
         // If simulation not loaded, load first
         if (!this.mujocoSimulationManager.hasScene() && this.currentMJCFFile && this.currentMJCFModel) {
             try {
@@ -1048,8 +1090,8 @@ class App {
         if (this.mujocoSimulationManager) {
             const isSimulating = this.mujocoSimulationManager.toggleSimulation();
 
-            // Toggle original model visibility
-            if (this.currentModel && this.currentModel.threeObject) {
+            // Toggle original model visibility (URDF physics moves the original model)
+            if (!this.mujocoSimulationManager.isURDFScene() && this.currentModel && this.currentModel.threeObject) {
                 this.currentModel.threeObject.visible = !isSimulating;
             }
 
