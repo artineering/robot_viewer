@@ -12,6 +12,7 @@ import { VisualizationManager } from './VisualizationManager.js';
 import { MJCFAdapter } from '../adapters/MJCFAdapter.js';
 import { cleanFilePath, resolveFileFromMap } from '../utils/FileUtils.js';
 import { getMujocoRuntime } from '../utils/MujocoRuntime.js';
+import { URDFPhysicsSession } from '../physics/URDFPhysicsSession.js';
 
 export class MujocoSimulationManager {
     constructor(sceneManager) {
@@ -27,6 +28,7 @@ export class MujocoSimulationManager {
         this.mujocoRoot = null;
         this.dragStateManager = null;
         this.originalModel = null;  // Save original UnifiedRobotModel
+        this.urdfSession = null;  // URDF robots: MuJoCo drives the URDF model itself
 
         // Simulation parameters
         this.params = {
@@ -174,6 +176,99 @@ export class MujocoSimulationManager {
             console.error('Failed to load MJCF scene:', error);
             throw error;
         }
+    }
+
+    /**
+     * Load a URDF robot into MuJoCo. The viewer keeps showing the URDF model;
+     * MuJoCo moves it (see URDFPhysicsSession).
+     * @param {UnifiedRobotModel} model - loaded URDF model
+     * @param {Map} fileMap - File map (for collision meshes)
+     * @param {string} fileName - URDF path in the file map
+     */
+    async loadURDFScene(model, fileMap, fileName) {
+        if (!this.mujoco) {
+            await this.init();
+        }
+        this.clearScene();
+        const session = new URDFPhysicsSession(this.mujoco, this.sceneManager);
+        try {
+            await session.load(model, fileMap, fileName);
+        } catch (error) {
+            session.dispose();
+            throw error;
+        }
+        this.urdfSession = session;
+        this.originalModel = model;
+        this.isLoaded = true;
+        this.params.paused = true;
+        this.mujoco_time = 0;
+        if (!this.dragStateManager) {
+            const canvas = this.sceneManager.renderer.domElement;
+            this.dragStateManager = new DragStateManager(
+                this.sceneManager.scene,
+                this.sceneManager.renderer,
+                this.sceneManager.camera,
+                canvas,
+                this.sceneManager.controls
+            );
+        }
+        return session;
+    }
+
+    /**
+     * Whether the loaded scene is a URDF robot driven by MuJoCo
+     */
+    isURDFScene() {
+        return this.urdfSession !== null;
+    }
+
+    /**
+     * Set a joint's position target (URDF scenes): the joint's motor turns it there.
+     */
+    setJointTarget(jointName, value) {
+        if (!this.urdfSession) return false;
+        const changed = this.urdfSession.setTarget(jointName, value);
+        // While paused, keep showing where physics has the robot, not the slider.
+        if (changed && this.params.paused) {
+            this.urdfSession.applyPose();
+            this.sceneManager.redraw();
+        }
+        return changed;
+    }
+
+    /**
+     * Step a URDF scene and move the URDF model to the result
+     */
+    updateURDF(timeMS) {
+        const session = this.urdfSession;
+        if (!this.params.paused) {
+            const timestep = session.model.opt.timestep;
+            if (timeMS - this.mujoco_time > 35.0) {
+                this.mujoco_time = timeMS;
+            }
+
+            // Pushing a link with the mouse
+            let push = null;
+            if (this.dragStateManager && this.dragStateManager.active) {
+                const dragged = this.dragStateManager.physicsObject;
+                if (dragged && dragged.bodyID) {
+                    this.dragStateManager.update();
+                    const force = session.sceneToSimVector(
+                        this.dragStateManager.currentWorld.clone()
+                            .sub(this.dragStateManager.worldHit)
+                            .multiplyScalar(session.bodyMass(dragged.bodyID) * 250)
+                    );
+                    const point = session.sceneToSimPoint(this.dragStateManager.worldHit);
+                    push = { bodyID: dragged.bodyID, force: force.toArray(), point: point.toArray() };
+                }
+            }
+
+            while (this.mujoco_time < timeMS) {
+                session.step(timestep, push);
+                this.mujoco_time += timestep * 1000.0;
+            }
+        }
+        session.applyPose();
     }
 
     /**
@@ -982,6 +1077,10 @@ export class MujocoSimulationManager {
      * Update simulation (called in render loop)
      */
     update(timeMS) {
+        if (this.urdfSession) {
+            this.updateURDF(timeMS);
+            return;
+        }
         if (!this.isLoaded || !this.model) {
             return;
         }
@@ -1080,6 +1179,13 @@ export class MujocoSimulationManager {
      * Reset simulation
      */
     reset() {
+        if (this.urdfSession) {
+            // Back to the start pose; returns the start joint values
+            const start = this.urdfSession.reset();
+            this.mujoco_time = 0;
+            this.sceneManager.redraw();
+            return start;
+        }
         if (this.model) {
             // Save current simulation state (don't pause simulation)
             const wasSimulating = this.isSimulating;
@@ -1111,8 +1217,9 @@ export class MujocoSimulationManager {
             this.mujocoRoot.visible = true;
         }
 
-        // Hide original model (use MuJoCo model instead)
-        if (this.sceneManager.currentModel && this.sceneManager.currentModel.threeObject) {
+        // Hide original model (use MuJoCo model instead). URDF scenes move the
+        // original model, so it stays visible.
+        if (!this.urdfSession && this.sceneManager.currentModel && this.sceneManager.currentModel.threeObject) {
             this.sceneManager.currentModel.threeObject.visible = false;
         }
 
@@ -1175,6 +1282,10 @@ export class MujocoSimulationManager {
      * Clear scene
      */
     clearScene() {
+        if (this.urdfSession) {
+            this.urdfSession.dispose();
+            this.urdfSession = null;
+        }
         // Release MuJoCo resources (compatible with old and new API)
         if (this.isOldAPI) {
             if (this.data) {
